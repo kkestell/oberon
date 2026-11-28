@@ -1,0 +1,98 @@
+---
+name: oberon-plan
+description: Plan a change to the Oberon compiler, given a request, bug report, issue, or audit finding, and write the plan in `agents/plans/`. The plan settles every decision except product questions, which the user answers, and accounts for the report sections, representations, runtime checks, and tests the change depends on. Use before implementing a code or behavior change, not for standalone documentation edits. Never use it unless the user, or an agent acting on the user's request, invokes it.
+argument-hint: "[request, bug report, issue, or audit finding]"
+---
+
+Use this skill only when the user, or an agent acting on the user's request, invokes it. Never use it on your own initiative.
+
+## Objective
+
+Write a plan for one change to the compiler without changing the code. Whoever implements the plan follows it directly, and `/oberon-review` checks the result against it.
+
+## Child sessions
+
+Start child sessions with Ox's `create_session` for research that is independent of your other reading and large enough to earn a fresh context. Start independent ones together. Good uses:
+
+- Tracing how one construct flows through every stage the plan touches but you will not otherwise read, from the parser to the emitted QBE IL.
+- Surveying every place a rule is decided or a representation is read, such as every caller of assignment compatibility or every reader of a record's layout, when the plan must account for all of them.
+- Gathering the evidence behind an audit finding across past plans, reviews, and commits.
+- Settling how QBE, bdwgc, or the host C compiler behaves for a case the plan relies on, with a small probe program.
+
+Brief each child as follows:
+
+- Give it a question with a factual answer, the files to start from, what you already know, and the form its answer should take.
+- Tell it to reply with `send_message`, change no files except temporary ones it removes, and start no sessions of its own.
+- End your turn until every child has answered.
+
+A child's answer is evidence. Before you record a decision that rests on a fact a child reported, confirm the fact in the code.
+
+Keep this work in this session:
+
+- Lookups you can finish in a few reads.
+- Every decision, including which stage owns a rule and how a rare case behaves.
+- Product questions and every other exchange with the user. A child cannot reach the user.
+- Writing the plan. No child writes, critiques, or reviews it, or any part of it (step 15).
+
+## Establish the work
+
+1. Run `git status`. If the checkout has uncommitted changes, stop and report them to whoever asked for the plan, as `AGENTS.md` ("Workflow") describes. Then read `<request> $ARGUMENTS </request>`. If it is empty, ask the user what to plan and stop. If it names a GitHub issue, read it with `gh issue view`. If it names a finding in an audit in `agents/audits/`, read the finding; the change replaces its structure at every place the finding names.
+2. Read `AGENTS.md`, `README.md`, and the open `bug` issues (`gh issue list --label bug`). Read the sections of `references/oberon07-report.pdf` that define the constructs the change touches.
+
+## Explore the code
+
+3. Read the code to change, its callers, nearby examples, and its tests. Look beyond the files to change: whether the compiler already does this, whether an existing rule or representation has the wrong shape for the change, and whether the change extends the pipeline or sits bolted on. Follow an existing pattern when it is sound.
+4. Trace the change through every stage it crosses: lexer, parser, `sema`, `ir`, `qbe`, the runtime, the bundled modules, and the driver. Name the one place each rule is decided and each fact is computed. Treat the existing design as earlier choices, open to question: for each rule or fact, list every place that decides or computes it, and ask which single owner would make the wrong forms impossible to build. Plan for that owner.
+
+## Settle the request
+
+5. A plan covers one change, which lands as one pull request. If the request holds independent changes, or leaves open what the change should do, its scope, or its priorities, ask the user in one message, in terms of what a programmer would see, with your recommendation, and wait. Plan once they answer.
+
+## Decide
+
+6. Settle every other decision yourself except product questions, as `AGENTS.md` ("Workflow") defines them. What the report settles is not a product question. Internal design, which stage owns a rule, representations, removing code that cannot run, and how rare cases behave are yours. Handle rare cases the simplest reasonable way.
+7. Choose the option that leaves the compiler simplest overall, which may move a rule, rewrite a representation, or delete code rather than make the smallest change. Prefer a design in which wrong forms cannot be represented over one that checks for them, as `AGENTS.md` ("Correct by construction") describes. When the change repairs a defect, plan the fix at its cause: the rule or representation the failing construct shares with others.
+8. Account for each of these concerns the change touches, and record what it requires under Decisions:
+   - **Conformance.** Each section of the report the change implements or relies on, by number and title, and what it allows, forbids, and means for the change's constructs, including their combinations with the constructs they nest in: open arrays, VAR parameters, record extensions, nested procedures, and imported names.
+   - **Representation.** Each type's size, alignment, and layout, each value's QBE type, and each calling convention the change adds or relies on, and the one place that computes it.
+   - **Code generation.** Evaluation order, aliasing between a designator and an actual parameter or between assignment source and target, and each QBE construct the change emits, with its behavior on both x86-64 and ARM64.
+   - **Runtime checks.** Each check the change adds or must keep, the operation that triggers it, the position it reports, and that no valid operation triggers it.
+   - **Memory.** Each place a pointer is stored, and that the collector sees it: no pointer in an atomic allocation, in memory the collector does not scan, or held only in a form it does not recognize.
+   - **Diagnostics.** Each error the change adds or changes: the token it points at, its message in the report's terms, and that one mistake yields one diagnostic.
+   - **Construction.** Each invariant the change adds or relies on, and the type, owner, or single source that enforces it, so that no reader has to check it.
+   - **Toolchain.** For a change to the driver, the runtime build, or module lookup: what the compiler reads and writes, the commands it runs, and its behavior on macOS and Linux.
+   - **Implementation choices.** Each choice the report leaves to the implementation that the change makes or alters, and its entry in `README.md` ("Language & runtime").
+9. Choose the tests at the cheapest layer that observes each behavior, from the layers `AGENTS.md` ("Verification") lists. Put each case in an existing corpus program or test whose setup already reaches it, and add a new one only when none does. Each new test fails on the code before the change. A change that replaces behavior replaces the tests of the old behavior.
+
+## Write
+
+10. Read this skill's `assets/_template.md` and write the plan in `agents/plans/`, named `YYYY-MM-DD-<slug>.md`, where the slug is the branch name. Do not stage or commit it.
+11. Make the plan proportional to the change: a contained change, as `AGENTS.md` ("Workflow") defines one, gets a short plan that covers only the concerns it touches. Keep the plan to relevant code references, decisions that need explaining, tasks tied to files, names, and tests. Leave out repository rules, standard validation commands, conversation history, rejected options, and work for a later change.
+12. Use the report's names in tasks, code, comments, and documentation. Do not give one concept several names or give an existing term a new meaning.
+13. Under Documentation updates, name the document `AGENTS.md` assigns each fact the change alters. Leave out documents whose facts do not change. The Goal links the issue the change resolves, if any.
+14. Under Check your assumptions, list the product questions the request leaves open. Most plans have none or one; write `None.` when nothing qualifies. Write each as a programmer experiences the compiler: what the plan does that they will notice, and the alternative with what it would cost them, without compiler internals.
+15. Do not review the plan yourself or ask another agent to review it.
+
+## Check your assumptions
+
+16. If the list is `None.`, give the final response. Otherwise, present the entries to the user in one message, numbered, most consequential first, in the same form as in the plan. The user answers only the entries they want changed; the rest stand. Wait for the answer.
+17. Edit the affected lines of the plan for each changed entry; do not rewrite the plan. Mark each entry kept or changed, and to what. If a change reopens a product question, present it the same way. Then give the final response.
+
+## Final response
+
+Reply in the form below and nothing else. Lead with the main point, write plainly, and leave out the options you rejected, the code you explored, and the steps you took.
+
+```markdown
+Two to four sentences explaining, at a high level, what the change does and how.
+
+**Plan:** `agents/plans/YYYY-MM-DD-<slug>.md`
+
+**Report sections:** 9.3 Procedure types, 10.1 Formal parameters
+
+**Files:**
+
+- `src/sema/mod.rs` (modified)
+- `tests/corpus/ProcVar.Mod` (created)
+```
+
+Name report sections by number and title, or write `None.` when the change implements no language rule. List every file the plan will create or modify, marked `(created)` or `(modified)`.
